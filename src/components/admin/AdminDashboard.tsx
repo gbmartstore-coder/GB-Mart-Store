@@ -232,7 +232,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div className="text-[10px] text-stone-400">{order.phone}</div>
                       </td>
                       <td className="py-3 text-stone-500">
-                        {order.items.reduce((s, i) => s + i.quantity, 0)} items
+                        {(Array.isArray(order.items) ? order.items : [])
+                        .reduce((s, i) => s + (Number(i.quantity) || 0), 0)} items
                       </td>
                       <td className="py-3 font-bold text-stone-900">
                         Rs. {order.total.toLocaleString()}
