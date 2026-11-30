@@ -50,7 +50,7 @@ export const ProductForm: React.FC<ProductFormProps> = ({
       setDescription(editingProduct.description || '');
       setPrice(editingProduct.price ?? '');
       setSalePrice(editingProduct.salePrice ?? '');
-      setStock(editingProduct.stock ?? 10);
+      setStock(Number(editingProduct.stock ?? 10));
       setFeatured(editingProduct.featured || false);
       setActive(editingProduct.active !== false);
 
@@ -63,7 +63,7 @@ export const ProductForm: React.FC<ProductFormProps> = ({
       setImage(prodImages[0] || editingProduct.image || '');
 
       if (editingProduct.weight) {
-        setWeight(editingProduct.weight);
+        setWeight(String(editingProduct.weight));
       }
       if (editingProduct.weightUnit) {
         setWeightUnit(editingProduct.weightUnit);

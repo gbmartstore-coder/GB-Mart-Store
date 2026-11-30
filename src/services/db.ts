@@ -67,6 +67,106 @@ export function sanitizeForFirestore<T>(data: T): T {
 }
 
 // -------------------------------------------------------------
+// FIRESTORE DATA NORMALIZATION
+// -------------------------------------------------------------
+
+function toSafeNumber(value: unknown, fallback: number): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : fallback;
+  }
+
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+
+  return fallback;
+}
+
+function normalizeProduct(id: string, data: unknown): Product {
+  const raw = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+
+  const parsedPrice = toSafeNumber(raw.price, -1);
+  const hasValidPrice = parsedPrice >= 0;
+
+  const parsedSalePrice =
+    raw.salePrice === null || raw.salePrice === undefined || raw.salePrice === ''
+      ? null
+      : toSafeNumber(raw.salePrice, -1);
+
+  return {
+    ...raw,
+    id,
+    price: hasValidPrice ? parsedPrice : 0,
+    salePrice:
+      parsedSalePrice !== null && parsedSalePrice >= 0
+        ? parsedSalePrice
+        : null,
+    stock: Math.max(0, toSafeNumber(raw.stock, 0)),
+    images: Array.isArray(raw.images)
+      ? raw.images.filter((image): image is string => typeof image === 'string')
+      : [],
+    active: hasValidPrice && raw.active === true,
+  } as Product;
+}
+
+function normalizeOrder(id: string, data: unknown): Order {
+  const raw = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+
+  const rawItems = Array.isArray(raw.items) ? raw.items : [];
+
+  const items = rawItems.map((value) => {
+    const item =
+      value && typeof value === 'object'
+        ? (value as Record<string, unknown>)
+        : {};
+
+    return {
+      ...item,
+      productId: typeof item.productId === 'string' ? item.productId : '',
+      name: typeof item.name === 'string' ? item.name : 'Unknown Product',
+      price: Math.max(0, toSafeNumber(item.price, 0)),
+      quantity: Math.max(0, toSafeNumber(item.quantity, 1)),
+      image: typeof item.image === 'string' ? item.image : '',
+      unit: typeof item.unit === 'string' ? item.unit : 'Pack',
+    };
+  });
+
+  const calculatedSubtotal = items.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
+
+  const subtotal = Math.max(
+    0,
+    toSafeNumber(raw.subtotal, calculatedSubtotal)
+  );
+
+  const deliveryCharges = Math.max(
+    0,
+    toSafeNumber(raw.deliveryCharges, 0)
+  );
+
+  const total = Math.max(
+    0,
+    toSafeNumber(raw.total, subtotal + deliveryCharges)
+  );
+
+  return {
+    ...raw,
+    id,
+    items,
+    subtotal,
+    deliveryCharges,
+    total,
+    createdAt:
+      typeof raw.createdAt === 'string' ? raw.createdAt : '',
+    updatedAt:
+      typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+  } as Order;
+}
+
+// -------------------------------------------------------------
 // USER SERVICES
 // -------------------------------------------------------------
 export async function getUserProfile(uid: string): Promise<UserProfile | null> {
@@ -305,7 +405,7 @@ export function onProductsSnapshot(
     (snapshot) => {
       const products: Product[] = [];
       snapshot.forEach((docSnap) => {
-        products.push({ id: docSnap.id, ...(docSnap.data() as Omit<Product, 'id'>) });
+        products.push(normalizeProduct(docSnap.id, docSnap.data()));
       });
       callback(products);
     },
@@ -366,11 +466,18 @@ export function onAllOrdersSnapshot(
     collection(db, 'orders'),
     (snapshot) => {
       const orders: Order[] = [];
-      snapshot.forEach((docSnap) => {
-        orders.push({ id: docSnap.id, ...(docSnap.data() as Omit<Order, 'id'>) });
-      });
-      orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      callback(orders);
+
+snapshot.forEach((docSnap) => {
+  orders.push(normalizeOrder(docSnap.id, docSnap.data()));
+});
+
+orders.sort(
+  (a, b) =>
+    new Date(b.createdAt).getTime() -
+    new Date(a.createdAt).getTime()
+);
+
+callback(orders);
     },
     (error) => {
       if (onError) onError(error);
